@@ -1,0 +1,28 @@
+name: Daily Light Schedule Telegram Bot
+
+on:
+  schedule:
+    # Runs at 06:00 UTC (09:00 Kyiv in summer / EEST) and 07:00 UTC (09:00 Kyiv in winter / EET).
+    # The script checks the exact Europe/Kyiv hour so it sends once at 09:00 Kyiv all year round.
+    - cron: '0 6,7 * * *'
+  workflow_dispatch:
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Fetch outage schedules and send Telegram notification
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ONLY_AT_KYIV_HOUR: '9'
+          FORCE_SEND: ${{ github.event_name == 'workflow_dispatch' }}
+        run: node scripts/notify-telegram.ts
