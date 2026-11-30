@@ -2,9 +2,10 @@ name: Daily Light Schedule Telegram Bot
 
 on:
   schedule:
-    # Runs at 06:00 UTC (09:00 Kyiv in summer / EEST) and 07:00 UTC (09:00 Kyiv in winter / EET).
-    # The script checks the exact Europe/Kyiv hour so it sends once at 09:00 Kyiv all year round.
-    - cron: '0 14,15 * * *'
+    # Off-peak minute (:02) avoids GitHub Actions :00 queue drops/delays.
+    # Currently set to ~19:02 Europe/Kyiv (16:02 UTC summer / 17:02 UTC winter) for testing.
+    - cron: '2 16 * * *'
+    - cron: '2 17 * * *'
   workflow_dispatch:
 
 jobs:
@@ -23,6 +24,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          ONLY_AT_KYIV_HOUR: '17'
+          TARGET_KYIV_HOUR: '19'
+          TRIGGER_CRON: ${{ github.event.schedule }}
           FORCE_SEND: ${{ github.event_name == 'workflow_dispatch' }}
         run: node scripts/notify-telegram.ts

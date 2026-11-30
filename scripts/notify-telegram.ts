@@ -1,6 +1,23 @@
 import { formatTelegramDayMessage, getKyivDateParts } from '../src/shared/schedule.ts';
 import { getSchedules } from '../server/scheduleService.ts';
 
+function getKyivUtcOffsetHours(date: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Kyiv',
+    timeZoneName: 'shortOffset',
+  }).formatToParts(date);
+  const tz = parts.find((p) => p.type === 'timeZoneName')?.value ?? 'GMT+2';
+  const match = tz.match(/GMT([+-]\d+)/);
+  return match ? Number(match[1]) : 2;
+}
+
+function getUtcHourFromCron(cronExpr: string): number | null {
+  const fields = cronExpr.trim().split(/\s+/);
+  if (fields.length < 2) return null;
+  const hourNum = Number(fields[1]);
+  return Number.isInteger(hourNum) && hourNum >= 0 && hourNum <= 23 ? hourNum : null;
+}
+
 async function sendTelegramMessage(
   token: string,
   chatId: string,
@@ -27,7 +44,8 @@ async function sendTelegramMessage(
 async function main(): Promise<void> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   const chatIdsRaw = process.env.TELEGRAM_CHAT_ID?.trim();
-  const onlyKyivHourRaw = process.env.ONLY_AT_KYIV_HOUR?.trim();
+  const targetHourRaw = (process.env.TARGET_KYIV_HOUR ?? process.env.ONLY_AT_KYIV_HOUR)?.trim();
+  const triggerCron = process.env.TRIGGER_CRON?.trim();
   const forceSend = process.env.FORCE_SEND === 'true';
 
   if (!token) {
@@ -37,15 +55,31 @@ async function main(): Promise<void> {
     throw new Error('Missing TELEGRAM_CHAT_ID environment variable.');
   }
 
-  if (!forceSend && onlyKyivHourRaw) {
-    const targetHour = Number(onlyKyivHourRaw);
-    const { nowMin, nowFormatted } = getKyivDateParts(new Date());
-    const currentKyivHour = Math.floor(nowMin / 60);
-    if (Number.isFinite(targetHour) && currentKyivHour !== targetHour) {
-      console.log(
-        `Skipping notification: Kyiv time is ${nowFormatted} (hour ${currentKyivHour}), target hour is ${targetHour}.`,
-      );
-      return;
+  if (!forceSend && targetHourRaw) {
+    const targetHour = Number(targetHourRaw);
+    if (Number.isFinite(targetHour)) {
+      const now = new Date();
+      const cronUtcHour = triggerCron ? getUtcHourFromCron(triggerCron) : null;
+
+      if (cronUtcHour !== null) {
+        const offset = getKyivUtcOffsetHours(now);
+        const scheduledKyivHour = (cronUtcHour + offset) % 24;
+        if (scheduledKyivHour !== targetHour) {
+          console.log(
+            `Skipping cron "${triggerCron}": UTC+${offset} maps to ${scheduledKyivHour}:xx Kyiv, target is ${targetHour}:xx Kyiv.`,
+          );
+          return;
+        }
+      } else {
+        const { nowMin, nowFormatted } = getKyivDateParts(now);
+        const currentKyivHour = Math.floor(nowMin / 60);
+        if (currentKyivHour !== targetHour) {
+          console.log(
+            `Skipping notification: Kyiv time is ${nowFormatted} (hour ${currentKyivHour}), target hour is ${targetHour}.`,
+          );
+          return;
+        }
+      }
     }
   }
 
