@@ -2,7 +2,7 @@ name: GitHub Scheduler Test
 
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '7,22,37,52 * * * *'
   workflow_dispatch:
 
 jobs:
@@ -13,4 +13,5 @@ jobs:
         run: |
           echo "GitHub Scheduler is working!"
           echo "Event: ${{ github.event_name }}"
-          echo "Time: $(date -u)"
+          echo "Scheduled time: ${{ github.event.schedule }}"
+          echo "Actual UTC time: $(date -u)"
