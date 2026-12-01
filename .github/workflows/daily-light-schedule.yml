@@ -1,10 +1,8 @@
 name: Daily Light Schedule Telegram Bot
 
 on:
-  schedule:
-    # 22:07 Europe/Kyiv (19:07 UTC summer / 20:07 UTC winter)
-    - cron: '7 19 * * *'
-    - cron: '7 20 * * *'
+  # Triggered via GitHub REST API (e.g. from cron-job.org at 09:00 Europe/Kyiv)
+  # or manually via the "Run workflow" button in GitHub Actions.
   workflow_dispatch:
 
 jobs:
@@ -23,7 +21,5 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TARGET_KYIV_HOUR: '22'
-          TRIGGER_CRON: ${{ github.event.schedule }}
-          FORCE_SEND: ${{ github.event_name == 'workflow_dispatch' }}
+          FORCE_SEND: 'true'
         run: node scripts/notify-telegram.ts
