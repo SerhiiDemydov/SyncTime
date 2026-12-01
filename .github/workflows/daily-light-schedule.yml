@@ -17,8 +17,12 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Install runtime dependencies
-        run: npm install --omit=dev --no-audit --no-fund
+      - name: Install chart renderer and Cyrillic font
+        run: |
+          mkdir -p /tmp/bot-deps
+          npm install --prefix /tmp/bot-deps --no-audit --no-fund @resvg/resvg-js
+          ln -s /tmp/bot-deps/node_modules node_modules
+          fc-list :lang=uk | grep -qi dejavu || (sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core)
 
       - name: Fetch outage schedules and send visual Telegram notification
         env:
