@@ -189,9 +189,9 @@ export function buildScheduleSvg(day: DayComparison, mode: 'full' | 'now' = 'ful
     true,
   );
 
-  // Current Kyiv time marker line (for Today)
+  // Current Kyiv time marker line only in /now mode
   let nowLineSvg = '';
-  if (day.currentStatus) {
+  if (mode === 'now' && day.currentStatus) {
     const nowX = trackX + (day.currentStatus.nowMin / 1440) * trackW;
     nowLineSvg = `
       <line x1="${nowX.toFixed(1)}" y1="138" x2="${nowX.toFixed(1)}" y2="448" stroke="#38BDF8" stroke-width="2.5" />

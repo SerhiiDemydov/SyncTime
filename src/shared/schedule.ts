@@ -392,20 +392,6 @@ export function formatTelegramDayMessage(
 
   const titleDay = day.dayKey === 'today' ? 'Сьогодні' : 'Завтра';
   lines.push(`💡 <b>Спільне світло — ${titleDay}, ${day.dateLabel}</b>`);
-
-  if (day.currentStatus) {
-    const cs = day.currentStatus;
-    if (cs.allHavePowerNow && cs.activeWindow) {
-      lines.push(
-        `✅ Зараз (${cs.nowFormatted}) світло є у всіх до <code>${formatMinutes(cs.activeWindow.endMin)}</code>`,
-      );
-    } else if (cs.nextCommonWindow) {
-      lines.push(
-        `🔴 Зараз (${cs.nowFormatted}) не у всіх · наступне вікно о <code>${formatMinutes(cs.nextCommonWindow.startMin)}</code>`,
-      );
-    }
-  }
-
   lines.push('');
 
   if (day.emergencyNames.length > 0) {
@@ -413,14 +399,13 @@ export function formatTelegramDayMessage(
   }
 
   if (day.waitingNames.length > 0) {
-    lines.push(`⏳ Графік ще не опубліковано для: <b>${day.waitingNames.join(', ')}</b>`);
-    lines.push('');
+    lines.push(`⏳ Графік ще очікується для: <b>${day.waitingNames.join(', ')}</b>`);
   } else {
     if (day.guaranteedOn.length === 0) {
-      lines.push('😔 Гарантованих періодів, коли світло є у всіх трьох одночасно, немає.');
+      lines.push('😔 Періодів, коли світло є у всіх трьох одночасно, немає.');
     } else {
       lines.push(
-        `🟢 <b>Коли світло є у всіх трьох (${formatDurationUk(day.totalGuaranteedMinutes)}):</b>`,
+        `🟢 <b>Є у всіх трьох (${formatDurationUk(day.totalGuaranteedMinutes)}):</b>`,
       );
       for (const r of day.guaranteedOn) {
         lines.push(
@@ -430,36 +415,28 @@ export function formatTelegramDayMessage(
     }
 
     if (day.possibleOnlyExtensions.length > 0) {
+      const possibleList = day.possibleOnlyExtensions
+        .map((r) => `<code>${formatMinutes(r.startMin)}–${formatMinutes(r.endMin)}</code> (${formatDurationUk(r.endMin - r.startMin)})`)
+        .join(', ');
       lines.push('');
-      lines.push(
-        `🟡 <b>Додатково можливо є світло (якщо без можливого відкл.):</b>`,
-      );
-      for (const r of day.possibleOnlyExtensions) {
-        lines.push(
-          `• <code>${formatMinutes(r.startMin)}–${formatMinutes(r.endMin)}</code> (${formatDurationUk(r.endMin - r.startMin)})`,
-        );
-      }
+      lines.push(`🟡 Можливо ще: ${possibleList}`);
     }
-    lines.push('');
   }
 
   if (includeAddresses) {
-    lines.push('📍 <b>Відключення по адресах:</b>');
+    lines.push('');
+    lines.push('📍 <b>По адресах:</b>');
     for (const item of day.people) {
       if (item.status === 'WaitingForSchedule' || item.status === 'Missing') {
-        lines.push(`• <b>${item.person.name}</b> (${item.person.group}): графік очікується`);
+        lines.push(`• <b>${item.person.name}</b>: очікується`);
       } else if (item.status === 'EmergencyShutdowns') {
-        lines.push(`• <b>${item.person.name}</b> (${item.person.group}): екстрені відключення`);
+        lines.push(`• <b>${item.person.name}</b>: екстрені відключення`);
       } else {
         const offs =
           item.offRanges.length > 0
             ? item.offRanges.map((r) => `${formatMinutes(r.startMin)}–${formatMinutes(r.endMin)}`).join(', ')
             : 'без відключень';
-        const poss =
-          item.possibleRanges.length > 0
-            ? ` (можл.: ${item.possibleRanges.map((r) => `${formatMinutes(r.startMin)}–${formatMinutes(r.endMin)}`).join(', ')})`
-            : '';
-        lines.push(`• <b>${item.person.name}</b> (${item.person.group}): ${offs}${poss}`);
+        lines.push(`• <b>${item.person.name}</b>: ${offs}`);
       }
     }
   }
@@ -471,11 +448,6 @@ export function formatTelegramPhotoCaption(
   day: DayComparison,
   mode: 'full' | 'now' = 'full',
 ): string {
-  const full = formatTelegramDayMessage(day, { includeAddresses: true, mode });
-  const strippedLength = full.replace(/<\/?(b|code)>/g, '').length;
-  if (strippedLength <= 980) {
-    return full;
-  }
   return formatTelegramDayMessage(day, { includeAddresses: false, mode });
 }
 
