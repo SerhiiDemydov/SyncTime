@@ -17,7 +17,10 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Fetch outage schedules and send Telegram notification
+      - name: Install runtime dependencies
+        run: npm install --omit=dev --no-audit --no-fund
+
+      - name: Fetch outage schedules and send visual Telegram notification
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}

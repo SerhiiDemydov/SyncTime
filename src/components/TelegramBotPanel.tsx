@@ -264,7 +264,7 @@ export function TelegramBotPanel({ botStatus, onRefreshStatus }: TelegramBotPane
               Попередній перегляд відповіді бота
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Точний текст повідомлення, який бот надсилає в Telegram.
+              Картка-графік і підпис, які бот надсилає в Telegram.
             </p>
           </div>
 
@@ -300,15 +300,24 @@ export function TelegramBotPanel({ botStatus, onRefreshStatus }: TelegramBotPane
 
         <div className="p-6 bg-slate-50">
           {loadingPreview && !preview ? (
-            <div className="space-y-2.5 animate-pulse">
+            <div className="space-y-3 animate-pulse">
+              <div className="aspect-[15/8] bg-slate-200 rounded-xl w-full" />
               <div className="h-4 bg-slate-200 rounded w-1/2" />
               <div className="h-4 bg-slate-200 rounded w-3/4" />
-              <div className="h-4 bg-slate-200 rounded w-2/3" />
-              <div className="h-4 bg-slate-200 rounded w-5/6" />
             </div>
           ) : preview ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-5 text-sm text-slate-800 space-y-1 shadow-xs">
-              {renderSafeTelegramLines(preview.html)}
+            <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
+              <div className="bg-slate-900">
+                <img
+                  src={`/api/telegram/chart.png?cmd=${activeCmd}&v=${encodeURIComponent(preview.generatedAt)}`}
+                  alt={`Візуалізація графіка для команди /${activeCmd}`}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-auto block"
+                />
+              </div>
+              <div className="p-5 text-sm text-slate-800 space-y-1">
+                {renderSafeTelegramLines(preview.html)}
+              </div>
             </div>
           ) : (
             <div className="text-sm text-slate-500">Не вдалося згенерувати попередній перегляд.</div>

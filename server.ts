@@ -2,8 +2,9 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { formatTelegramDayMessage } from './src/shared/schedule.ts';
+import { formatTelegramPhotoCaption } from './src/shared/schedule.ts';
 import { getSchedules } from './server/scheduleService.ts';
+import { renderSchedulePng } from './server/chartRenderer.ts';
 import {
   broadcastTestMessage,
   getBotStatus,
@@ -52,10 +53,10 @@ async function createServer() {
 
       const htmlMessage =
         cmd === 'now'
-          ? formatTelegramDayMessage(payload.today, { mode: 'now' })
+          ? formatTelegramPhotoCaption(payload.today, 'now')
           : cmd === 'tomorrow'
-            ? formatTelegramDayMessage(payload.tomorrow, { includeAddresses: true, mode: 'full' })
-            : formatTelegramDayMessage(payload.today, { includeAddresses: true, mode: 'full' });
+            ? formatTelegramPhotoCaption(payload.tomorrow, 'full')
+            : formatTelegramPhotoCaption(payload.today, 'full');
 
       res.json({
         command: `/${cmd}`,
@@ -65,6 +66,24 @@ async function createServer() {
       });
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to build Telegram preview';
+      res.status(502).json({ error: message });
+    }
+  });
+
+  app.get('/api/telegram/chart.png', async (req, res) => {
+    try {
+      const cmdRaw = typeof req.query.cmd === 'string' ? req.query.cmd : 'today';
+      const cmd = cmdRaw === 'now' || cmdRaw === 'tomorrow' ? cmdRaw : 'today';
+      const payload = await getSchedules(false);
+      const day = cmd === 'tomorrow' ? payload.tomorrow : payload.today;
+      const mode = cmd === 'now' ? 'now' : 'full';
+      const pngBuffer = renderSchedulePng(day, mode);
+
+      res.setHeader('Content-Type', 'image/png');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(pngBuffer);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Failed to render chart PNG';
       res.status(502).json({ error: message });
     }
   });

@@ -466,3 +466,16 @@ export function formatTelegramDayMessage(
 
   return lines.join('\n');
 }
+
+export function formatTelegramPhotoCaption(
+  day: DayComparison,
+  mode: 'full' | 'now' = 'full',
+): string {
+  const full = formatTelegramDayMessage(day, { includeAddresses: true, mode });
+  const strippedLength = full.replace(/<\/?(b|code)>/g, '').length;
+  if (strippedLength <= 980) {
+    return full;
+  }
+  return formatTelegramDayMessage(day, { includeAddresses: false, mode });
+}
+

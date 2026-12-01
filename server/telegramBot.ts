@@ -1,11 +1,15 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
-import { Bot, InlineKeyboard } from 'grammy';
+import { Bot, InlineKeyboard, InputFile } from 'grammy';
 import type { Context } from 'grammy';
-import { formatTelegramDayMessage } from '../src/shared/schedule.ts';
+import {
+  formatTelegramDayMessage,
+  formatTelegramPhotoCaption,
+} from '../src/shared/schedule.ts';
 import type { SchedulesPayload } from '../src/shared/schedule.ts';
 import { getSchedules } from './scheduleService.ts';
+import { renderSchedulePng } from './chartRenderer.ts';
 
 interface SubscriberRecord {
   chatId: number;
@@ -131,12 +135,17 @@ function getChatLabel(ctx: Context): string {
 
 async function sendNowResponse(ctx: Context, isCallback = false): Promise<void> {
   const payload = await getSchedules(true);
-  const text = formatTelegramDayMessage(payload.today, { mode: 'now' });
+  const caption = formatTelegramPhotoCaption(payload.today, 'now');
+  const pngBuffer = renderSchedulePng(payload.today, 'now');
   const kb = buildMainKeyboard(ctx.chat?.id);
   if (isCallback) {
     await ctx.answerCallbackQuery().catch(() => {});
   }
-  await ctx.reply(text, { parse_mode: 'HTML', reply_markup: kb });
+  await ctx.replyWithPhoto(new InputFile(pngBuffer, 'schedule-now.png'), {
+    caption,
+    parse_mode: 'HTML',
+    reply_markup: kb,
+  });
 }
 
 async function sendDayResponse(
@@ -146,12 +155,17 @@ async function sendDayResponse(
 ): Promise<void> {
   const payload = await getSchedules(true);
   const day = dayKey === 'today' ? payload.today : payload.tomorrow;
-  const text = formatTelegramDayMessage(day, { includeAddresses: true, mode: 'full' });
+  const caption = formatTelegramPhotoCaption(day, 'full');
+  const pngBuffer = renderSchedulePng(day, 'full');
   const kb = buildMainKeyboard(ctx.chat?.id);
   if (isCallback) {
     await ctx.answerCallbackQuery().catch(() => {});
   }
-  await ctx.reply(text, { parse_mode: 'HTML', reply_markup: kb });
+  await ctx.replyWithPhoto(new InputFile(pngBuffer, `schedule-${dayKey}.png`), {
+    caption,
+    parse_mode: 'HTML',
+    reply_markup: kb,
+  });
 }
 
 export async function startTelegramBot(): Promise<void> {
@@ -331,7 +345,8 @@ async function checkAndBroadcastScheduleChanges(): Promise<void> {
     const signature = computeScheduleSignature(payload);
 
     if (lastKnownSignature && signature !== lastKnownSignature) {
-      const msg = [
+      const pngBuffer = renderSchedulePng(payload.today, 'full');
+      const caption = [
         '🔄 <b>Оновлено графік спільного світла!</b>',
         '',
         formatTelegramDayMessage(payload.today, { includeAddresses: false, mode: 'full' }),
@@ -340,14 +355,20 @@ async function checkAndBroadcastScheduleChanges(): Promise<void> {
           : '',
       ]
         .filter(Boolean)
-        .join('\n');
+        .join('\n')
+        .slice(0, 1000);
 
       for (const sub of subscribers) {
         try {
-          await botInstance.api.sendMessage(sub.chatId, msg, {
-            parse_mode: 'HTML',
-            reply_markup: buildMainKeyboard(sub.chatId),
-          });
+          await botInstance.api.sendPhoto(
+            sub.chatId,
+            new InputFile(pngBuffer, 'schedule-update.png'),
+            {
+              caption,
+              parse_mode: 'HTML',
+              reply_markup: buildMainKeyboard(sub.chatId),
+            },
+          );
         } catch (sendErr) {
           console.error(`[TelegramBot] Failed notify chat ${sub.chatId}:`, sendErr);
         }
@@ -366,16 +387,22 @@ export async function broadcastTestMessage(): Promise<{ sent: number; failed: nu
   }
   const subscribers = loadSubscribers();
   const payload = await getSchedules(true);
-  const text = formatTelegramDayMessage(payload.today, { includeAddresses: true, mode: 'full' });
+  const caption = formatTelegramPhotoCaption(payload.today, 'full');
+  const pngBuffer = renderSchedulePng(payload.today, 'full');
 
   let sent = 0;
   let failed = 0;
   for (const sub of subscribers) {
     try {
-      await botInstance.api.sendMessage(sub.chatId, text, {
-        parse_mode: 'HTML',
-        reply_markup: buildMainKeyboard(sub.chatId),
-      });
+      await botInstance.api.sendPhoto(
+        sub.chatId,
+        new InputFile(pngBuffer, 'schedule-today.png'),
+        {
+          caption,
+          parse_mode: 'HTML',
+          reply_markup: buildMainKeyboard(sub.chatId),
+        },
+      );
       sent += 1;
     } catch {
       failed += 1;

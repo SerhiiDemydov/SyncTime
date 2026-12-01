@@ -1,5 +1,6 @@
-import { formatTelegramDayMessage, getKyivDateParts } from '../src/shared/schedule.ts';
+import { formatTelegramPhotoCaption, getKyivDateParts } from '../src/shared/schedule.ts';
 import { getSchedules } from '../server/scheduleService.ts';
+import { renderSchedulePng } from '../server/chartRenderer.ts';
 
 function getKyivUtcOffsetHours(date: Date = new Date()): number {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -18,26 +19,27 @@ function getUtcHourFromCron(cronExpr: string): number | null {
   return Number.isInteger(hourNum) && hourNum >= 0 && hourNum <= 23 ? hourNum : null;
 }
 
-async function sendTelegramMessage(
+async function sendTelegramPhoto(
   token: string,
   chatId: string,
-  text: string,
+  pngBuffer: Buffer,
+  caption: string,
 ): Promise<void> {
-  const url = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`;
+  const url = `https://api.telegram.org/bot${encodeURIComponent(token)}/sendPhoto`;
+  const form = new FormData();
+  form.append('chat_id', chatId);
+  form.append('caption', caption);
+  form.append('parse_mode', 'HTML');
+  form.append('photo', new Blob([new Uint8Array(pngBuffer)], { type: 'image/png' }), 'schedule.png');
+
   const res = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: chatId,
-      text,
-      parse_mode: 'HTML',
-      disable_web_page_preview: true,
-    }),
+    body: form,
   });
 
   if (!res.ok) {
     const body = await res.text().catch(() => '');
-    throw new Error(`Telegram API error ${res.status} for chat ${chatId}: ${body}`);
+    throw new Error(`Telegram sendPhoto error ${res.status} for chat ${chatId}: ${body}`);
   }
 }
 
@@ -93,14 +95,12 @@ async function main(): Promise<void> {
   }
 
   const schedules = await getSchedules(true);
-  const message = formatTelegramDayMessage(schedules.today, {
-    includeAddresses: true,
-    mode: 'full',
-  });
+  const caption = formatTelegramPhotoCaption(schedules.today, 'full');
+  const pngBuffer = renderSchedulePng(schedules.today, 'full');
 
   for (const chatId of chatIds) {
-    await sendTelegramMessage(token, chatId, message);
-    console.log(`Sent daily schedule to chat ${chatId} (${schedules.today.dateStr}).`);
+    await sendTelegramPhoto(token, chatId, pngBuffer, caption);
+    console.log(`Sent visual schedule PNG to chat ${chatId} (${schedules.today.dateStr}).`);
   }
 }
 
