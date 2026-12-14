@@ -198,7 +198,7 @@ export function TelegramBotPanel({ botStatus, onRefreshStatus }: TelegramBotPane
           <dl className="space-y-2 text-xs">
             <div className="flex items-baseline justify-between gap-4">
               <dt className="font-mono text-slate-900 font-medium">/now</dt>
-              <dd className="text-slate-600 text-right">Чи є світло зараз у всіх 3 і наступне вікно</dd>
+              <dd className="text-slate-600 text-right">Чи є світло зараз у всіх 4 і наступне вікно</dd>
             </div>
             <div className="flex items-baseline justify-between gap-4">
               <dt className="font-mono text-slate-900 font-medium">/today</dt>

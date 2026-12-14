@@ -1,6 +1,7 @@
 import {
   PEOPLE,
   POLTAVA_URL,
+  VINNYTSIA_URL,
   YASNO_KYIV_URL,
   addDaysToDateStr,
   buildPersonScheduleFromMinutes,
@@ -37,7 +38,7 @@ interface YasnoGroupData {
 
 type YasnoResponse = Record<string, YasnoGroupData>;
 
-interface PoltavaResponse {
+interface HourlyOutageResponse {
   regionId?: string;
   lastUpdated?: string;
   fact?: {
@@ -122,13 +123,14 @@ function parseYasnoPersonDay(
   return buildPersonScheduleFromMinutes(person, dateStr, status, updatedOn, minutes);
 }
 
-function parsePoltavaPersonDay(
+function parseHourlyOutagePersonDay(
   person: PersonConfig,
-  poltavaData: PoltavaResponse,
+  outageData: HourlyOutageResponse,
   targetDateStr: string,
+  options: { fillThirtyMinGaps?: boolean } = {},
 ): PersonDaySchedule {
-  const factData = poltavaData.fact?.data ?? {};
-  const updatedOn = poltavaData.lastUpdated ?? poltavaData.fact?.update ?? null;
+  const factData = outageData.fact?.data ?? {};
+  const updatedOn = outageData.lastUpdated ?? outageData.fact?.update ?? null;
   const groupKey = `GPV${person.group}`;
 
   let matchedHours: Record<string, string> | null = null;
@@ -171,6 +173,10 @@ function parsePoltavaPersonDay(
         firstHalf = 'off';
         secondHalf = 'off';
         break;
+      case 'maybe':
+        firstHalf = 'possible';
+        secondHalf = 'possible';
+        break;
       case 'first':
         firstHalf = 'off';
         secondHalf = 'on';
@@ -197,12 +203,14 @@ function parsePoltavaPersonDay(
   }
 
   // Fill 30-minute gaps between definite outage ('off') and possible outage ('possible') with 'off' (+30 min)
-  for (let i = 0; i < 48; i++) {
-    if (halfHours[i] === 'on') {
-      const prev = i > 0 ? halfHours[i - 1] : null;
-      const next = i < 47 ? halfHours[i + 1] : null;
-      if ((prev === 'off' && next === 'possible') || (prev === 'possible' && next === 'off')) {
-        halfHours[i] = 'off';
+  if (options.fillThirtyMinGaps) {
+    for (let i = 0; i < 48; i++) {
+      if (halfHours[i] === 'on') {
+        const prev = i > 0 ? halfHours[i - 1] : null;
+        const next = i < 47 ? halfHours[i + 1] : null;
+        if ((prev === 'off' && next === 'possible') || (prev === 'possible' && next === 'off')) {
+          halfHours[i] = 'off';
+        }
       }
     }
   }
@@ -225,6 +233,23 @@ function parsePoltavaPersonDay(
   );
 }
 
+function parsePersonForDay(
+  person: PersonConfig,
+  yasnoData: YasnoResponse,
+  poltavaData: HourlyOutageResponse,
+  vinnytsiaData: HourlyOutageResponse,
+  dayKey: DayKey,
+  dateStr: string,
+): PersonDaySchedule {
+  if (person.source === 'yasno-kyiv') {
+    return parseYasnoPersonDay(person, yasnoData, dayKey, dateStr);
+  }
+  if (person.source === 'poltava') {
+    return parseHourlyOutagePersonDay(person, poltavaData, dateStr, { fillThirtyMinGaps: true });
+  }
+  return parseHourlyOutagePersonDay(person, vinnytsiaData, dateStr, { fillThirtyMinGaps: false });
+}
+
 export async function getSchedules(forceRefresh = false): Promise<SchedulesPayload> {
   const nowMs = Date.now();
   if (!forceRefresh && cachedPayload && nowMs - cachedAtMs < CACHE_TTL_MS) {
@@ -236,9 +261,10 @@ export async function getSchedules(forceRefresh = false): Promise<SchedulesPaylo
   }
 
   inFlightPromise = (async () => {
-    const [yasnoData, poltavaData] = await Promise.all([
+    const [yasnoData, poltavaData, vinnytsiaData] = await Promise.all([
       fetchJsonWithTimeout<YasnoResponse>(YASNO_KYIV_URL),
-      fetchJsonWithTimeout<PoltavaResponse>(POLTAVA_URL),
+      fetchJsonWithTimeout<HourlyOutageResponse>(POLTAVA_URL),
+      fetchJsonWithTimeout<HourlyOutageResponse>(VINNYTSIA_URL),
     ]);
 
     const nowDate = new Date();
@@ -247,15 +273,11 @@ export async function getSchedules(forceRefresh = false): Promise<SchedulesPaylo
     const kyivTomorrowStr = addDaysToDateStr(kyivTodayStr, 1);
 
     const todayPeople = PEOPLE.map((person) =>
-      person.source === 'yasno-kyiv'
-        ? parseYasnoPersonDay(person, yasnoData, 'today', kyivTodayStr)
-        : parsePoltavaPersonDay(person, poltavaData, kyivTodayStr),
+      parsePersonForDay(person, yasnoData, poltavaData, vinnytsiaData, 'today', kyivTodayStr),
     );
 
     const tomorrowPeople = PEOPLE.map((person) =>
-      person.source === 'yasno-kyiv'
-        ? parseYasnoPersonDay(person, yasnoData, 'tomorrow', kyivTomorrowStr)
-        : parsePoltavaPersonDay(person, poltavaData, kyivTomorrowStr),
+      parsePersonForDay(person, yasnoData, poltavaData, vinnytsiaData, 'tomorrow', kyivTomorrowStr),
     );
 
     const today = compareDaySchedules('today', kyivTodayStr, todayPeople, {
@@ -266,8 +288,8 @@ export async function getSchedules(forceRefresh = false): Promise<SchedulesPaylo
 
     const yasnoUpdatedOn =
       yasnoData[PEOPLE[0].group]?.updatedOn ?? yasnoData[PEOPLE[1].group]?.updatedOn ?? null;
-    const poltavaUpdatedOn =
-      poltavaData.lastUpdated ?? poltavaData.fact?.update ?? null;
+    const poltavaUpdatedOn = poltavaData.lastUpdated ?? poltavaData.fact?.update ?? null;
+    const vinnytsiaUpdatedOn = vinnytsiaData.lastUpdated ?? vinnytsiaData.fact?.update ?? null;
 
     const payload: SchedulesPayload = {
       fetchedAt: nowDate.toISOString(),
@@ -279,6 +301,7 @@ export async function getSchedules(forceRefresh = false): Promise<SchedulesPaylo
       sources: {
         yasnoUpdatedOn,
         poltavaUpdatedOn,
+        vinnytsiaUpdatedOn,
       },
     };
 

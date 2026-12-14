@@ -16,7 +16,8 @@ interface HoveredSegment {
   range: TimeRange;
 }
 
-const HOUR_TICKS = [0, 3, 6, 9, 12, 15, 18, 21, 24];
+const ALL_HOURS = Array.from({ length: 25 }, (_, i) => i);
+const INNER_HOUR_DIVIDERS = Array.from({ length: 23 }, (_, i) => i + 1);
 
 function segmentColorClass(state: SlotState, isCombinedRow: boolean, includePossible: boolean): string {
   if (state === 'on') {
@@ -34,10 +35,37 @@ function segmentColorClass(state: SlotState, isCombinedRow: boolean, includePoss
   return 'bg-slate-100';
 }
 
+function HourlyBarDividers({ darkSurface = false }: { darkSurface?: boolean }) {
+  return (
+    <div className="absolute inset-0 pointer-events-none z-10">
+      {INNER_HOUR_DIVIDERS.map((hour) => {
+        const leftPct = (hour / 24) * 100;
+        const isMajor = hour % 3 === 0;
+        return (
+          <div
+            key={hour}
+            style={{ left: `${leftPct}%` }}
+            className={`absolute top-0 bottom-0 ${
+              isMajor
+                ? darkSurface
+                  ? 'w-[1.5px] bg-slate-900/45'
+                  : 'w-[1.5px] bg-slate-950/30'
+                : darkSurface
+                  ? 'w-px bg-slate-900/25'
+                  : 'w-px bg-slate-950/15'
+            }`}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export function TimelineMatrix({ day, includePossible }: TimelineMatrixProps) {
   const [hovered, setHovered] = useState<HoveredSegment | null>(null);
   const nowMin = day.currentStatus?.nowMin ?? null;
   const nowPercent = nowMin !== null ? (nowMin / 1440) * 100 : null;
+  const rowCount = day.people.length;
 
   const commonSegments: TimeRange[] = includePossible
     ? day.commonTimeline
@@ -56,7 +84,7 @@ export function TimelineMatrix({ day, includePossible }: TimelineMatrixProps) {
             24-годинна шкала перетину · {day.dateLabel}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Наведіть на будь-який інтервал, щоб побачити точний час початку, завершення та тривалість.
+            Кожна вертикальна лінія позначає межу 1 години (підсилені лінії — кожні 3 години).
           </p>
         </div>
 
@@ -81,22 +109,30 @@ export function TimelineMatrix({ day, includePossible }: TimelineMatrixProps) {
       </div>
 
       <div className="px-6 py-5 overflow-x-auto">
-        <div className="min-w-[720px] relative">
-          {/* Hour axis */}
+        <div className="min-w-[780px] relative">
+          {/* Hour axis (00..24) */}
           <div className="grid grid-cols-[200px_1fr] gap-4 mb-2">
             <div className="text-xs font-medium text-slate-500">Адреса / Група</div>
             <div className="relative h-5">
-              {HOUR_TICKS.map((hour) => {
+              {ALL_HOURS.map((hour) => {
                 const leftPct = (hour / 24) * 100;
                 const translate =
                   hour === 0 ? 'translate-x-0' : hour === 24 ? '-translate-x-full' : '-translate-x-1/2';
+                const isMajor = hour % 3 === 0;
+                const isEven = hour % 2 === 0;
                 return (
                   <span
                     key={hour}
                     style={{ left: `${leftPct}%` }}
-                    className={`absolute top-0 text-[11px] font-mono tabular-nums text-slate-400 ${translate}`}
+                    className={`absolute top-0 font-mono tabular-nums ${translate} ${
+                      isMajor
+                        ? 'text-[11px] font-semibold text-slate-600'
+                        : isEven
+                          ? 'text-[11px] text-slate-400'
+                          : 'text-[10px] text-slate-300'
+                    }`}
                   >
-                    {String(hour).padStart(2, '0')}:00
+                    {String(hour).padStart(2, '0')}
                   </span>
                 );
               })}
@@ -125,7 +161,7 @@ export function TimelineMatrix({ day, includePossible }: TimelineMatrixProps) {
                         style={{ width: `${widthPct}%` }}
                         onMouseEnter={() => setHovered({ rowTitle: item.person.name, range: seg })}
                         onMouseLeave={() => setHovered(null)}
-                        className={`h-full transition-colors border-r border-white/25 last:border-r-0 ${segmentColorClass(
+                        className={`h-full transition-colors ${segmentColorClass(
                           seg.state,
                           false,
                           includePossible,
@@ -137,10 +173,12 @@ export function TimelineMatrix({ day, includePossible }: TimelineMatrixProps) {
                     );
                   })}
 
+                  <HourlyBarDividers />
+
                   {nowPercent !== null && (
                     <div
                       style={{ left: `${nowPercent}%` }}
-                      className="absolute top-0 bottom-0 w-0.5 bg-slate-900 pointer-events-none z-10"
+                      className="absolute top-0 bottom-0 w-0.5 bg-slate-900 pointer-events-none z-20"
                       aria-hidden="true"
                     />
                   )}
@@ -155,10 +193,10 @@ export function TimelineMatrix({ day, includePossible }: TimelineMatrixProps) {
             <div className="grid grid-cols-[200px_1fr] gap-4 items-center pt-1">
               <div className="min-w-0">
                 <div className="text-sm font-semibold text-slate-900 truncate">
-                  Спільне світло (усі 3)
+                  Спільне світло (Київ)
                 </div>
                 <div className="text-xs text-slate-500 font-mono tabular-nums truncate">
-                  Разом:{' '}
+                  2 адреси ·{' '}
                   {formatDurationUk(
                     includePossible ? day.totalIncludingPossibleMinutes : day.totalGuaranteedMinutes,
                   )}
@@ -170,9 +208,9 @@ export function TimelineMatrix({ day, includePossible }: TimelineMatrixProps) {
                   const widthPct = ((seg.endMin - seg.startMin) / 1440) * 100;
                   const label =
                     seg.state === 'on'
-                      ? 'Світло є у всіх 3'
+                      ? 'Світло є на Практична, 1 та Речинського, 25'
                       : seg.state === 'possible'
-                        ? 'Можливо є у всіх 3'
+                        ? 'Можливе відключення (Практична, 1 / Речинського, 25)'
                         : seg.state === 'unknown'
                           ? 'Очікується графік'
                           : 'Немає спільного світла';
@@ -182,7 +220,7 @@ export function TimelineMatrix({ day, includePossible }: TimelineMatrixProps) {
                       style={{ width: `${widthPct}%` }}
                       onMouseEnter={() => setHovered({ rowTitle: 'Спільне світло', range: seg })}
                       onMouseLeave={() => setHovered(null)}
-                      className={`h-full transition-colors border-r border-white/30 last:border-r-0 ${segmentColorClass(
+                      className={`h-full transition-colors ${segmentColorClass(
                         seg.state,
                         true,
                         includePossible,
@@ -192,10 +230,12 @@ export function TimelineMatrix({ day, includePossible }: TimelineMatrixProps) {
                   );
                 })}
 
+                <HourlyBarDividers darkSurface />
+
                 {nowPercent !== null && (
                   <div
                     style={{ left: `${nowPercent}%` }}
-                    className="absolute top-0 bottom-0 w-0.5 bg-slate-900 pointer-events-none z-10"
+                    className="absolute top-0 bottom-0 w-0.5 bg-slate-900 pointer-events-none z-20"
                     aria-hidden="true"
                   />
                 )}

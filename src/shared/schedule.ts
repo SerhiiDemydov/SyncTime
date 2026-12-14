@@ -1,7 +1,8 @@
 export const PEOPLE = [
-  { id: 'praktychna-1', name: 'Практична, 1', source: 'yasno-kyiv', group: '26.1', regionLabel: 'Київ (Yasno)' },
-  { id: 'rechynskoho-25', name: 'Речинського, 25', source: 'yasno-kyiv', group: '60.1', regionLabel: 'Київ (Yasno)' },
-  { id: 'poltava', name: 'Полтава', source: 'poltava', group: '3.1', regionLabel: 'Полтаваобленерго' },
+  { id: 'praktychna-1', name: 'Практична, 1', source: 'yasno-kyiv', group: '26.1', regionLabel: 'Київ (Yasno)', includeInCommon: true },
+  { id: 'rechynskoho-25', name: 'Речинського, 25', source: 'yasno-kyiv', group: '60.1', regionLabel: 'Київ (Yasno)', includeInCommon: true },
+  { id: 'poltava', name: 'Полтава', source: 'poltava', group: '3.1', regionLabel: 'Полтаваобленерго', includeInCommon: false },
+  { id: 'zhmerynka', name: 'Жмеринка', source: 'vinnytsia', group: '4.1', regionLabel: 'Вінницяобленерго', includeInCommon: false },
 ] as const;
 
 export type PersonConfig = (typeof PEOPLE)[number];
@@ -14,6 +15,8 @@ export const YASNO_KYIV_URL =
   'https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/25/dsos/902/planned-outages';
 export const POLTAVA_URL =
   'https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Poltavaoblenergo.json';
+export const VINNYTSIA_URL =
+  'https://raw.githubusercontent.com/vn-progr/gpv-voe-vinnytsia/main/data/Vinnytsiaoblenerho.json';
 
 export interface TimeRange {
   startMin: number;
@@ -81,6 +84,7 @@ export interface SchedulesPayload {
   sources: {
     yasnoUpdatedOn: string | null;
     poltavaUpdatedOn: string | null;
+    vinnytsiaUpdatedOn: string | null;
   };
 }
 
@@ -240,21 +244,25 @@ export function compareDaySchedules(
   peopleSchedules: PersonDaySchedule[],
   nowInfo?: { nowMin: number; nowFormatted: string },
 ): DayComparison {
-  const waitingNames = peopleSchedules
+  const commonSchedules = peopleSchedules.filter((p) => p.person.includeInCommon);
+  const targetSchedules = commonSchedules.length > 0 ? commonSchedules : peopleSchedules;
+
+  const waitingNames = targetSchedules
     .filter((p) => p.status === 'WaitingForSchedule' || p.status === 'Missing')
     .map((p) => p.person.name);
-  const emergencyNames = peopleSchedules
+  const emergencyNames = targetSchedules
     .filter((p) => p.status === 'EmergencyShutdowns')
     .map((p) => p.person.name);
   const hasAllSchedules = waitingNames.length === 0 && emergencyNames.length === 0;
 
   const perPersonMinutes = peopleSchedules.map((p) => expandSegmentsToMinutes(p.segments));
+  const commonPersonMinutes = targetSchedules.map((p) => expandSegmentsToMinutes(p.segments));
   const combinedMinutes: SlotState[] = new Array(1440);
   const strictMinutes: SlotState[] = new Array(1440);
   const optimisticMinutes: SlotState[] = new Array(1440);
 
   for (let m = 0; m < 1440; m++) {
-    const states = perPersonMinutes.map((arr) => arr[m]);
+    const states = commonPersonMinutes.map((arr) => arr[m]);
     const combined = combineStatesAtMinute(states);
     combinedMinutes[m] = combined;
     strictMinutes[m] = combined === 'on' ? 'on' : 'off';
@@ -355,7 +363,7 @@ export function formatTelegramDayMessage(
       lines.push(`⏳ Немає повного графіка для: ${day.waitingNames.join(', ')}`);
     }
     if (cs.allHavePowerNow) {
-      lines.push(`✅ <b>Світло є у всіх трьох!</b>`);
+      lines.push(`✅ <b>Світло є на Практична, 1 та Речинського, 25!</b>`);
       if (cs.activeWindow) {
         const left = cs.activeWindow.endMin - cs.nowMin;
         lines.push(
@@ -363,9 +371,9 @@ export function formatTelegramDayMessage(
         );
       }
     } else if (cs.allHavePowerOrPossibleNow) {
-      lines.push(`🟡 <b>Зараз можливе відключення на одній із адрес</b>`);
+      lines.push(`🟡 <b>Можливе відключення (Практична, 1 / Речинського, 25)</b>`);
     } else {
-      lines.push(`🔴 <b>Зараз світло є не у всіх</b>`);
+      lines.push(`🔴 <b>Зараз спільного світла (Практична, 1 + Речинського, 25) немає</b>`);
     }
 
     if (!cs.allHavePowerNow && cs.nextCommonWindow) {
@@ -402,10 +410,10 @@ export function formatTelegramDayMessage(
     lines.push(`⏳ Графік ще очікується для: <b>${day.waitingNames.join(', ')}</b>`);
   } else {
     if (day.guaranteedOn.length === 0) {
-      lines.push('😔 Періодів, коли світло є у всіх трьох одночасно, немає.');
+      lines.push('😔 Періодів, коли світло є одночасно на Практична, 1 та Речинського, 25, немає.');
     } else {
       lines.push(
-        `🟢 <b>Є у всіх трьох (${formatDurationUk(day.totalGuaranteedMinutes)}):</b>`,
+        `🟢 <b>Практична, 1 + Речинського, 25 (${formatDurationUk(day.totalGuaranteedMinutes)}):</b>`,
       );
       for (const r of day.guaranteedOn) {
         lines.push(

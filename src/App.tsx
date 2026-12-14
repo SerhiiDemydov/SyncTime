@@ -171,7 +171,7 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
                 <span>Europe/Kyiv</span>
                 <span aria-hidden="true">·</span>
-                <span>Yasno Київ (26.1, 60.1) + Полтава (3.1)</span>
+                <span>Yasno Київ (26.1, 60.1) + Полтава (3.1) + Жмеринка (4.1)</span>
                 {data && (
                   <>
                     <span aria-hidden="true">·</span>
@@ -182,7 +182,7 @@ export default function App() {
                 )}
               </div>
               <h1 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-slate-900 text-balance max-w-2xl">
-                Коли світло є у всіх трьох одночасно
+                Спільне світло: Практична, 1 та Речинського, 25
               </h1>
             </div>
 
@@ -268,7 +268,7 @@ export default function App() {
                     <>
                       <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                       <span className="text-base font-semibold text-emerald-700">
-                        Світло є у всіх
+                        Світло є на обох
                       </span>
                     </>
                   ) : todayStatus?.allHavePowerOrPossibleNow ? (
@@ -282,7 +282,7 @@ export default function App() {
                     <>
                       <ZapOff className="w-5 h-5 text-rose-600 shrink-0" />
                       <span className="text-base font-semibold text-rose-700">
-                        Є відключення
+                        Не на обох адресах
                       </span>
                     </>
                   )}
@@ -383,19 +383,19 @@ export default function App() {
                     Періоди спільного світла
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Інтервали, коли електроенергія є одночасно за всіма 3 адресами.
+                    Інтервали, коли світло є одночасно на Практична, 1 та Речинського, 25.
                   </p>
                 </div>
               </div>
 
               {!activeDay.hasAllSchedules ? (
                 <div className="p-6 text-sm text-slate-600">
-                  Для розрахунку спільних вікон потрібні опубліковані графіки всіх трьох адрес.
+                  Для розрахунку спільних вікон потрібні опубліковані графіки Практична, 1 та Речинського, 25.
                   Очікуємо дані для: {activeDay.waitingNames.join(', ')}.
                 </div>
               ) : activeRanges.length === 0 ? (
                 <div className="p-6 text-sm text-slate-600">
-                  На цю добу немає інтервалів, коли світло є у всіх трьох одночасно.
+                  На цю добу немає інтервалів, коли світло є одночасно на Практична, 1 та Речинського, 25.
                 </div>
               ) : (
                 <div className="overflow-x-auto">
@@ -553,7 +553,7 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white mt-8">
         <div className="max-w-[1200px] mx-auto px-6 py-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500">
           <span>SvitloSync · Часовий пояс Europe/Kyiv</span>
-          <span>Джерела: Yasno Київ (26.1, 60.1) · Полтаваобленерго (3.1)</span>
+          <span>Джерела: Yasno Київ (26.1, 60.1) · Полтаваобленерго (3.1) · Вінницяобленерго (4.1)</span>
         </div>
       </footer>
     </div>

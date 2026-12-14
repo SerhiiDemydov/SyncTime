@@ -1,6 +1,6 @@
 {
   "name": "SvitloSync — Графік спільного світла",
-  "description": "Telegram-бот і панель моніторингу перетину графіків відключень електроенергії для трьох адрес (Київ Yasno + Полтава).",
+  "description": "Telegram-бот і панель моніторингу перетину графіків відключень електроенергії для чотирьох адрес (Київ Yasno + Полтава + Жмеринка).",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
