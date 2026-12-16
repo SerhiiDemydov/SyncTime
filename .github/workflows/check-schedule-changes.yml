@@ -1,0 +1,60 @@
+name: Afternoon Schedule Change Check
+
+on:
+  # Triggered via GitHub REST API (e.g. from cron-job.org in the afternoon)
+  # or manually via the "Run workflow" button in GitHub Actions.
+  workflow_dispatch:
+    inputs:
+      force_send:
+        description: 'Надіслати графік примусово (навіть якщо змін немає)'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  check_changes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Restore previous schedule snapshot
+        uses: actions/cache/restore@v4
+        with:
+          path: .schedule-cache
+          key: schedule-state-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            schedule-state-
+
+      - name: Install chart renderer and Cyrillic font
+        run: |
+          mkdir -p /tmp/bot-deps
+          npm install --prefix /tmp/bot-deps --no-audit --no-fund @resvg/resvg-js
+          ln -s /tmp/bot-deps/node_modules node_modules
+          fc-list :lang=uk | grep -qi dejavu || (sudo apt-get update -qq && sudo apt-get install -y -qq fonts-dejavu-core)
+
+      - name: Check today's schedule for changes and notify only if updated
+        id: check
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CHECK_CHANGES_ONLY: 'true'
+          DELETE_STATE_AFTER_CHECK: 'true'
+          FORCE_SEND: ${{ inputs.force_send == true }}
+          STATE_FILE: '.schedule-cache/last-state.json'
+        run: node scripts/notify-telegram.ts
+
+      - name: Delete schedule snapshot from GitHub Cache
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node scripts/cleanup-schedule-cache.ts

@@ -1,6 +1,16 @@
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { formatTelegramPhotoCaption, getKyivDateParts } from '../src/shared/schedule.ts';
+import type { DayComparison } from '../src/shared/schedule.ts';
 import { getSchedules } from '../server/scheduleService.ts';
 import { renderSchedulePng } from '../server/chartRenderer.ts';
+
+interface StoredScheduleState {
+  todayDate: string;
+  todaySignature: string;
+  updatedAt: string;
+}
 
 function getKyivUtcOffsetHours(date: Date = new Date()): number {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -17,6 +27,72 @@ function getUtcHourFromCron(cronExpr: string): number | null {
   if (fields.length < 2) return null;
   const hourNum = Number(fields[1]);
   return Number.isInteger(hourNum) && hourNum >= 0 && hourNum <= 23 ? hourNum : null;
+}
+
+function resolveSafeStatePath(rawPath: string): string {
+  const workspaceRoot = path.resolve(process.cwd());
+  const resolved = path.resolve(workspaceRoot, rawPath);
+  if (!resolved.startsWith(workspaceRoot + path.sep)) {
+    throw new Error('Invalid STATE_FILE path: must stay inside workspace');
+  }
+  return resolved;
+}
+
+function computeDaySignature(day: DayComparison): string {
+  const canonical = {
+    dateStr: day.dateStr,
+    people: day.people.map((p) => ({
+      id: p.person.id,
+      status: p.status,
+      segments: p.segments,
+    })),
+  };
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+
+function loadPreviousState(statePath: string): StoredScheduleState | null {
+  try {
+    if (!fs.existsSync(statePath)) return null;
+    const raw = fs.readFileSync(statePath, 'utf-8');
+    const parsed = JSON.parse(raw) as Partial<StoredScheduleState>;
+    if (
+      typeof parsed.todayDate === 'string' &&
+      typeof parsed.todaySignature === 'string'
+    ) {
+      return {
+        todayDate: parsed.todayDate,
+        todaySignature: parsed.todaySignature,
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveState(statePath: string, state: StoredScheduleState): void {
+  const dir = path.dirname(statePath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(statePath, JSON.stringify(state, null, 2), 'utf-8');
+}
+
+function removeState(statePath: string): void {
+  try {
+    if (fs.existsSync(statePath)) {
+      fs.unlinkSync(statePath);
+    }
+  } catch {
+    // ignore cleanup errors
+  }
+}
+
+function writeGitHubOutput(key: string, value: string): void {
+  const outputPath = process.env.GITHUB_OUTPUT?.trim();
+  if (!outputPath) return;
+  fs.appendFileSync(outputPath, `${key}=${value}\n`, 'utf-8');
 }
 
 async function sendTelegramPhoto(
@@ -49,6 +125,9 @@ async function main(): Promise<void> {
   const targetHourRaw = (process.env.TARGET_KYIV_HOUR ?? process.env.ONLY_AT_KYIV_HOUR)?.trim();
   const triggerCron = process.env.TRIGGER_CRON?.trim();
   const forceSend = process.env.FORCE_SEND === 'true';
+  const checkChangesOnly = process.env.CHECK_CHANGES_ONLY === 'true';
+  const deleteStateAfterCheck = process.env.DELETE_STATE_AFTER_CHECK === 'true';
+  const stateFileRaw = process.env.STATE_FILE?.trim() || '.schedule-cache/last-state.json';
 
   if (!token) {
     throw new Error('Missing TELEGRAM_BOT_TOKEN environment variable.');
@@ -70,6 +149,7 @@ async function main(): Promise<void> {
           console.log(
             `Skipping cron "${triggerCron}": UTC+${offset} maps to ${scheduledKyivHour}:xx Kyiv, target is ${targetHour}:xx Kyiv.`,
           );
+          writeGitHubOutput('state_updated', 'false');
           return;
         }
       } else {
@@ -79,6 +159,7 @@ async function main(): Promise<void> {
           console.log(
             `Skipping notification: Kyiv time is ${nowFormatted} (hour ${currentKyivHour}), target hour is ${targetHour}.`,
           );
+          writeGitHubOutput('state_updated', 'false');
           return;
         }
       }
@@ -95,12 +176,72 @@ async function main(): Promise<void> {
   }
 
   const schedules = await getSchedules(true);
+  const statePath = resolveSafeStatePath(stateFileRaw);
+  const prevState = loadPreviousState(statePath);
+
+  const todaySignature = computeDaySignature(schedules.today);
+  const nextState: StoredScheduleState = {
+    todayDate: schedules.today.dateStr,
+    todaySignature,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (checkChangesOnly && !forceSend) {
+    if (!prevState) {
+      writeGitHubOutput('state_updated', 'false');
+      console.log(
+        `No morning snapshot found for today (${schedules.today.dateStr}). Nothing sent.`,
+      );
+      return;
+    }
+
+    if (prevState.todayDate !== schedules.today.dateStr) {
+      if (deleteStateAfterCheck) removeState(statePath);
+      writeGitHubOutput('state_updated', 'false');
+      console.log(
+        `Saved snapshot is for ${prevState.todayDate}, not today (${schedules.today.dateStr}). Skipping check.`,
+      );
+      return;
+    }
+
+    if (prevState.todaySignature === todaySignature) {
+      if (deleteStateAfterCheck) removeState(statePath);
+      writeGitHubOutput('state_updated', 'false');
+      console.log(`No schedule changes detected for today (${schedules.today.dateStr}).`);
+      return;
+    }
+
+    const caption = `🔄 <b>Оновлено графік на сьогодні!</b>\n\n${formatTelegramPhotoCaption(schedules.today, 'full')}`;
+    const pngBuffer = renderSchedulePng(schedules.today, 'full');
+    for (const chatId of chatIds) {
+      await sendTelegramPhoto(token, chatId, pngBuffer, caption);
+      console.log(`Sent updated today schedule PNG to chat ${chatId} (${schedules.today.dateStr}).`);
+    }
+
+    if (deleteStateAfterCheck) {
+      removeState(statePath);
+    } else {
+      saveState(statePath, nextState);
+    }
+    writeGitHubOutput('state_updated', deleteStateAfterCheck ? 'false' : 'true');
+    return;
+  }
+
+  // Standard daily send (Action #1 or force_send)
   const caption = formatTelegramPhotoCaption(schedules.today, 'full');
   const pngBuffer = renderSchedulePng(schedules.today, 'full');
 
   for (const chatId of chatIds) {
     await sendTelegramPhoto(token, chatId, pngBuffer, caption);
     console.log(`Sent visual schedule PNG to chat ${chatId} (${schedules.today.dateStr}).`);
+  }
+
+  if (checkChangesOnly && deleteStateAfterCheck) {
+    removeState(statePath);
+    writeGitHubOutput('state_updated', 'false');
+  } else {
+    saveState(statePath, nextState);
+    writeGitHubOutput('state_updated', 'true');
   }
 }
 
