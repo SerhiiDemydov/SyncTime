@@ -14,10 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
           node-version: '22'
 
@@ -45,7 +45,7 @@ jobs:
 
       - name: Save baseline schedule snapshot for afternoon change check
         if: steps.notify.outputs.state_updated == 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: .schedule-cache
           key: schedule-state-${{ github.run_id }}-${{ github.run_attempt }}
