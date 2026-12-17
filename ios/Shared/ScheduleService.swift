@@ -28,10 +28,16 @@ private struct HourlyOutageResponseDTO: Decodable {
     let fact: FactDTO?
 }
 
+private enum SourceFeedData {
+    case yasno([String: YasnoGroupDTO])
+    case hourly(HourlyOutageResponseDTO)
+    case empty
+}
+
 public actor ScheduleService {
     public static let shared = ScheduleService()
 
-    private static let cacheKey = "svitlosync.cachedPayload.v1"
+    private static let cacheKey = "svitlosync.cachedPayload.v2"
     private let session: URLSession
 
     public init() {
@@ -41,35 +47,80 @@ public actor ScheduleService {
         self.session = URLSession(configuration: config)
     }
 
-    public func fetchSchedules() async throws -> SchedulesPayload {
-        async let yasnoTask: [String: YasnoGroupDTO] = fetchJSON(url: ScheduleConstants.yasnoKyivURL)
-        async let poltavaTask: HourlyOutageResponseDTO = fetchJSON(url: ScheduleConstants.poltavaURL)
-        async let vinnytsiaTask: HourlyOutageResponseDTO = fetchJSON(url: ScheduleConstants.vinnytsiaURL)
-
-        let (yasnoData, poltavaData, vinnytsiaData) = try await (yasnoTask, poltavaTask, vinnytsiaTask)
-
+    public func fetchSchedules(for addresses: [PersonConfig]? = nil) async throws -> SchedulesPayload {
+        let targetAddresses = addresses ?? AddressStore.loadAddresses()
         let now = Date()
         let kyivNow = ScheduleFormatter.kyivDateParts(from: now)
         let todayStr = kyivNow.dateStr
         let tomorrowStr = ScheduleFormatter.addDays(to: todayStr, days: 1)
 
-        let todayPeople = ScheduleConstants.people.map { person in
+        if targetAddresses.isEmpty {
+            let today = ScheduleEngine.compareDaySchedules(
+                dayKey: .today,
+                dateStr: todayStr,
+                peopleSchedules: [],
+                nowInfo: (kyivNow.nowMin, kyivNow.nowFormatted)
+            )
+            let tomorrow = ScheduleEngine.compareDaySchedules(
+                dayKey: .tomorrow,
+                dateStr: tomorrowStr,
+                peopleSchedules: []
+            )
+            let payload = SchedulesPayload(
+                fetchedAt: now,
+                kyivTodayStr: todayStr,
+                kyivTomorrowStr: tomorrowStr,
+                today: today,
+                tomorrow: tomorrow
+            )
+            saveCachedPayload(payload)
+            return payload
+        }
+
+        let uniqueSources = Array(Set(targetAddresses.map { $0.source }))
+        var feeds: [OutageSource: SourceFeedData] = [:]
+        var firstError: Error?
+
+        await withTaskGroup(of: (OutageSource, Result<SourceFeedData, Error>).self) { group in
+            for source in uniqueSources {
+                group.addTask {
+                    do {
+                        let data = try await self.fetchFeed(for: source)
+                        return (source, .success(data))
+                    } catch {
+                        return (source, .failure(error))
+                    }
+                }
+            }
+
+            for await (source, result) in group {
+                switch result {
+                case .success(let feedData):
+                    feeds[source] = feedData
+                case .failure(let error):
+                    if firstError == nil { firstError = error }
+                }
+            }
+        }
+
+        let requiredLiveSources = uniqueSources.filter { $0 != .unsupported }
+        if !requiredLiveSources.isEmpty && feeds.filter({ $0.key != .unsupported }).isEmpty, let firstError {
+            throw firstError
+        }
+
+        let todayPeople = targetAddresses.map { person in
             parsePerson(
                 person: person,
-                yasno: yasnoData,
-                poltava: poltavaData,
-                vinnytsia: vinnytsiaData,
+                feed: feeds[person.source] ?? .empty,
                 dayKey: .today,
                 dateStr: todayStr
             )
         }
 
-        let tomorrowPeople = ScheduleConstants.people.map { person in
+        let tomorrowPeople = targetAddresses.map { person in
             parsePerson(
                 person: person,
-                yasno: yasnoData,
-                poltava: poltavaData,
-                vinnytsia: vinnytsiaData,
+                feed: feeds[person.source] ?? .empty,
                 dayKey: .tomorrow,
                 dateStr: tomorrowStr
             )
@@ -99,11 +150,99 @@ public actor ScheduleService {
         return payload
     }
 
+    public nonisolated func recomputePayload(
+        _ payload: SchedulesPayload,
+        with addresses: [PersonConfig]
+    ) -> SchedulesPayload {
+        let now = Date()
+        let kyivNow = ScheduleFormatter.kyivDateParts(from: now)
+
+        let updatedTodayPeople: [PersonDaySchedule] = addresses.map { addr in
+            if let existing = payload.today.people.first(where: { $0.person.id == addr.id }) {
+                return PersonDaySchedule(
+                    person: addr,
+                    dateStr: existing.dateStr,
+                    status: existing.status,
+                    updatedOn: existing.updatedOn,
+                    segments: existing.segments,
+                    onRanges: existing.onRanges,
+                    offRanges: existing.offRanges,
+                    possibleRanges: existing.possibleRanges,
+                    totalOnMinutes: existing.totalOnMinutes,
+                    totalPossibleMinutes: existing.totalPossibleMinutes,
+                    totalOffMinutes: existing.totalOffMinutes
+                )
+            }
+            return ScheduleEngine.buildPersonSchedule(
+                person: addr,
+                dateStr: payload.kyivTodayStr,
+                status: .missing,
+                updatedOn: nil,
+                minutes: Array(repeating: .unknown, count: 1440)
+            )
+        }
+
+        let updatedTomorrowPeople: [PersonDaySchedule] = addresses.map { addr in
+            if let existing = payload.tomorrow.people.first(where: { $0.person.id == addr.id }) {
+                return PersonDaySchedule(
+                    person: addr,
+                    dateStr: existing.dateStr,
+                    status: existing.status,
+                    updatedOn: existing.updatedOn,
+                    segments: existing.segments,
+                    onRanges: existing.onRanges,
+                    offRanges: existing.offRanges,
+                    possibleRanges: existing.possibleRanges,
+                    totalOnMinutes: existing.totalOnMinutes,
+                    totalPossibleMinutes: existing.totalPossibleMinutes,
+                    totalOffMinutes: existing.totalOffMinutes
+                )
+            }
+            return ScheduleEngine.buildPersonSchedule(
+                person: addr,
+                dateStr: payload.kyivTomorrowStr,
+                status: .missing,
+                updatedOn: nil,
+                minutes: Array(repeating: .unknown, count: 1440)
+            )
+        }
+
+        let today = ScheduleEngine.compareDaySchedules(
+            dayKey: .today,
+            dateStr: payload.kyivTodayStr,
+            peopleSchedules: updatedTodayPeople,
+            nowInfo: kyivNow.dateStr == payload.kyivTodayStr ? (kyivNow.nowMin, kyivNow.nowFormatted) : nil
+        )
+        let tomorrow = ScheduleEngine.compareDaySchedules(
+            dayKey: .tomorrow,
+            dateStr: payload.kyivTomorrowStr,
+            peopleSchedules: updatedTomorrowPeople
+        )
+
+        let updated = SchedulesPayload(
+            fetchedAt: payload.fetchedAt,
+            kyivTodayStr: payload.kyivTodayStr,
+            kyivTomorrowStr: payload.kyivTomorrowStr,
+            today: today,
+            tomorrow: tomorrow
+        )
+        saveCachedPayload(updated)
+        return updated
+    }
+
     public nonisolated func loadCachedPayload() -> SchedulesPayload? {
-        let store = sharedDefaults()
+        let store = AddressStore.sharedDefaults()
         guard let data = store.data(forKey: Self.cacheKey) else { return nil }
         guard let decoded = try? JSONDecoder().decode(SchedulesPayload.self, from: data) else {
             return nil
+        }
+
+        let savedAddresses = AddressStore.loadAddresses()
+        if savedAddresses.isEmpty {
+            return nil
+        }
+        if decoded.today.people.map(\.person) != savedAddresses {
+            return recomputePayload(decoded, with: savedAddresses)
         }
 
         let now = Date()
@@ -129,17 +268,26 @@ public actor ScheduleService {
 
     private nonisolated func saveCachedPayload(_ payload: SchedulesPayload) {
         guard let data = try? JSONEncoder().encode(payload) else { return }
-        sharedDefaults().set(data, forKey: Self.cacheKey)
+        AddressStore.sharedDefaults().set(data, forKey: Self.cacheKey)
     }
 
-    private nonisolated func sharedDefaults() -> UserDefaults {
-        UserDefaults(suiteName: ScheduleConstants.appGroupID) ?? .standard
+    private func fetchFeed(for source: OutageSource) async throws -> SourceFeedData {
+        guard let url = source.feedURL else {
+            return .empty
+        }
+        if source.isHourlyFeed {
+            let hourly: HourlyOutageResponseDTO = try await fetchJSON(url: url)
+            return .hourly(hourly)
+        } else {
+            let yasno: [String: YasnoGroupDTO] = try await fetchJSON(url: url)
+            return .yasno(yasno)
+        }
     }
 
     private func fetchJSON<T: Decodable>(url: URL) async throws -> T {
         var request = URLRequest(url: url)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        request.setValue("SvitloSync-iOS/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("SvitloSync-iOS/2.0", forHTTPHeaderField: "User-Agent")
 
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
@@ -150,28 +298,27 @@ public actor ScheduleService {
 
     private func parsePerson(
         person: PersonConfig,
-        yasno: [String: YasnoGroupDTO],
-        poltava: HourlyOutageResponseDTO,
-        vinnytsia: HourlyOutageResponseDTO,
+        feed: SourceFeedData,
         dayKey: DayKey,
         dateStr: String
     ) -> PersonDaySchedule {
-        switch person.source {
-        case .yasnoKyiv:
-            return parseYasno(person: person, yasno: yasno, dayKey: dayKey, fallbackDateStr: dateStr)
-        case .poltava:
+        switch feed {
+        case .yasno(let yasnoMap):
+            return parseYasno(person: person, yasno: yasnoMap, dayKey: dayKey, fallbackDateStr: dateStr)
+        case .hourly(let response):
             return parseHourlyOutage(
                 person: person,
-                response: poltava,
+                response: response,
                 targetDateStr: dateStr,
-                fillThirtyMinGaps: true
+                fillThirtyMinGaps: person.source == .poltava
             )
-        case .vinnytsia:
-            return parseHourlyOutage(
+        case .empty:
+            return ScheduleEngine.buildPersonSchedule(
                 person: person,
-                response: vinnytsia,
-                targetDateStr: dateStr,
-                fillThirtyMinGaps: false
+                dateStr: dateStr,
+                status: .missing,
+                updatedOn: nil,
+                minutes: Array(repeating: .unknown, count: 1440)
             )
         }
     }

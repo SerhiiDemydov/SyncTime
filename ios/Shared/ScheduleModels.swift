@@ -1,22 +1,20 @@
 import Foundation
 
-public enum OutageSource: String, Codable, Sendable {
-    case yasnoKyiv = "yasno-kyiv"
-    case poltava = "poltava"
-    case vinnytsia = "vinnytsia"
-}
-
 public struct PersonConfig: Identifiable, Codable, Hashable, Sendable {
     public let id: String
-    public let name: String
-    public let source: OutageSource
-    public let group: String
-    public let regionLabel: String
-    public let includeInCommon: Bool
+    public var name: String
+    public var city: String
+    public var oblastLabel: String
+    public var source: OutageSource
+    public var group: String
+    public var regionLabel: String
+    public var includeInCommon: Bool
 
     public init(
-        id: String,
+        id: String = UUID().uuidString,
         name: String,
+        city: String,
+        oblastLabel: String,
         source: OutageSource,
         group: String,
         regionLabel: String,
@@ -24,6 +22,8 @@ public struct PersonConfig: Identifiable, Codable, Hashable, Sendable {
     ) {
         self.id = id
         self.name = name
+        self.city = city
+        self.oblastLabel = oblastLabel
         self.source = source
         self.group = group
         self.regionLabel = regionLabel
@@ -34,51 +34,57 @@ public struct PersonConfig: Identifiable, Codable, Hashable, Sendable {
 public enum ScheduleConstants {
     public static let kyivTimeZone = TimeZone(identifier: "Europe/Kyiv")!
     public static let appGroupID = "group.com.svitlosync.app"
+    public static let maxAddresses = 8
+}
 
-    public static let yasnoKyivURL = URL(
-        string: "https://app.yasno.ua/api/blackout-service/public/shutdowns/regions/25/dsos/902/planned-outages"
-    )!
-    public static let poltavaURL = URL(
-        string: "https://raw.githubusercontent.com/yaroslav2901/OE_OUTAGE_DATA/main/data/Poltavaoblenergo.json"
-    )!
-    public static let vinnytsiaURL = URL(
-        string: "https://raw.githubusercontent.com/vn-progr/gpv-voe-vinnytsia/main/data/Vinnytsiaoblenerho.json"
-    )!
+public enum AddressStore {
+    private static let addressesKey = "svitlosync.addresses.v2"
+    private static let includePossibleKey = "svitlosync.includePossible.v2"
+    private static let notifyBeforeStartKey = "svitlosync.notifyBeforeStart.v2"
+    private static let notifyBeforeEndKey = "svitlosync.notifyBeforeEnd.v2"
 
-    public static let people: [PersonConfig] = [
-        PersonConfig(
-            id: "praktychna-1",
-            name: "Практична, 1",
-            source: .yasnoKyiv,
-            group: "26.1",
-            regionLabel: "Київ (Yasno)",
-            includeInCommon: true
-        ),
-        PersonConfig(
-            id: "rechynskoho-25",
-            name: "Речинського, 25",
-            source: .yasnoKyiv,
-            group: "60.1",
-            regionLabel: "Київ (Yasno)",
-            includeInCommon: true
-        ),
-        PersonConfig(
-            id: "poltava",
-            name: "Полтава",
-            source: .poltava,
-            group: "3.1",
-            regionLabel: "Полтаваобленерго",
-            includeInCommon: false
-        ),
-        PersonConfig(
-            id: "zhmerynka",
-            name: "Жмеринка",
-            source: .vinnytsia,
-            group: "4.1",
-            regionLabel: "Вінницяобленерго",
-            includeInCommon: false
-        )
-    ]
+    public static func sharedDefaults() -> UserDefaults {
+        UserDefaults(suiteName: ScheduleConstants.appGroupID) ?? .standard
+    }
+
+    public static func loadAddresses() -> [PersonConfig] {
+        let store = sharedDefaults()
+        guard let data = store.data(forKey: addressesKey),
+              let decoded = try? JSONDecoder().decode([PersonConfig].self, from: data) else {
+            return []
+        }
+        return Array(decoded.prefix(ScheduleConstants.maxAddresses))
+    }
+
+    public static func saveAddresses(_ addresses: [PersonConfig]) {
+        let trimmed = Array(addresses.prefix(ScheduleConstants.maxAddresses))
+        guard let data = try? JSONEncoder().encode(trimmed) else { return }
+        sharedDefaults().set(data, forKey: addressesKey)
+    }
+
+    public static func loadIncludePossible() -> Bool {
+        sharedDefaults().bool(forKey: includePossibleKey)
+    }
+
+    public static func saveIncludePossible(_ value: Bool) {
+        sharedDefaults().set(value, forKey: includePossibleKey)
+    }
+
+    public static func loadNotifyBeforeStart() -> Bool {
+        sharedDefaults().bool(forKey: notifyBeforeStartKey)
+    }
+
+    public static func saveNotifyBeforeStart(_ value: Bool) {
+        sharedDefaults().set(value, forKey: notifyBeforeStartKey)
+    }
+
+    public static func loadNotifyBeforeEnd() -> Bool {
+        sharedDefaults().bool(forKey: notifyBeforeEndKey)
+    }
+
+    public static func saveNotifyBeforeEnd(_ value: Bool) {
+        sharedDefaults().set(value, forKey: notifyBeforeEndKey)
+    }
 }
 
 public enum SlotState: String, Codable, Hashable, Sendable {
@@ -91,8 +97,8 @@ public enum SlotState: String, Codable, Hashable, Sendable {
         switch self {
         case .on: return "Світло є"
         case .possible: return "Можливе відключення"
-        case .off: return "Світла немає"
-        case .unknown: return "Очікується графік"
+        case .off: return "Відключення"
+        case .unknown: return "Даних немає"
         }
     }
 }
@@ -149,6 +155,14 @@ public struct PersonDaySchedule: Identifiable, Codable, Sendable {
     public let totalOffMinutes: Int
 
     public var id: String { "\(person.id)-\(dateStr)" }
+
+    public func halfHourOnMask(includePossible: Bool) -> [Bool] {
+        let mins = ScheduleEngine.expandSegmentsToMinutes(segments)
+        return (0..<48).map { idx in
+            let sample = mins[min(1439, idx * 30 + 15)]
+            return sample == .on || (includePossible && sample == .possible)
+        }
+    }
 }
 
 public struct PersonCurrentState: Identifiable, Codable, Sendable {
@@ -167,14 +181,31 @@ public struct CurrentStatusSummary: Codable, Sendable {
     public let allHavePowerOrPossibleNow: Bool
     public let perPersonNow: [PersonCurrentState]
     public let activeWindow: TimeRange?
+    public let activeWindowIncludingPossible: TimeRange?
     public let nextCommonWindow: TimeRange?
+    public let nextCommonWindowIncludingPossible: TimeRange?
+
+    public func hasPowerNow(includePossible: Bool) -> Bool {
+        includePossible ? allHavePowerOrPossibleNow : allHavePowerNow
+    }
+
+    public func currentWindow(includePossible: Bool) -> TimeRange? {
+        includePossible ? activeWindowIncludingPossible : activeWindow
+    }
+
+    public func nextWindow(includePossible: Bool) -> TimeRange? {
+        includePossible ? nextCommonWindowIncludingPossible : nextCommonWindow
+    }
 }
 
 public struct DayComparison: Codable, Sendable {
     public let dayKey: DayKey
     public let dateStr: String
     public let dateLabel: String
+    public let fullDateLabelUk: String
     public let people: [PersonDaySchedule]
+    public let selectedCount: Int
+    public let hasInsufficientSelection: Bool
     public let hasAllSchedules: Bool
     public let waitingNames: [String]
     public let emergencyNames: [String]
@@ -185,6 +216,27 @@ public struct DayComparison: Codable, Sendable {
     public let totalGuaranteedMinutes: Int
     public let totalIncludingPossibleMinutes: Int
     public let currentStatus: CurrentStatusSummary?
+
+    public func commonHalfHourMask(includePossible: Bool) -> [Bool] {
+        guard !hasInsufficientSelection, emergencyNames.isEmpty else {
+            return Array(repeating: false, count: 48)
+        }
+        let mins = ScheduleEngine.expandSegmentsToMinutes(commonTimeline)
+        return (0..<48).map { idx in
+            let sample = mins[min(1439, idx * 30 + 15)]
+            return sample == .on || (includePossible && sample == .possible)
+        }
+    }
+
+    public func targetWindows(includePossible: Bool) -> [TimeRange] {
+        guard !hasInsufficientSelection, emergencyNames.isEmpty else { return [] }
+        return includePossible ? includingPossibleOn : guaranteedOn
+    }
+
+    public func totalTargetMinutes(includePossible: Bool) -> Int {
+        guard !hasInsufficientSelection, emergencyNames.isEmpty else { return 0 }
+        return includePossible ? totalIncludingPossibleMinutes : totalGuaranteedMinutes
+    }
 }
 
 public struct SchedulesPayload: Codable, Sendable {
@@ -228,6 +280,17 @@ public enum ScheduleFormatter {
         return (dateStr, nowMin, nowFormatted)
     }
 
+    public static func kyivTargetDate(dateStr: String, minutes: Int) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = ScheduleConstants.kyivTimeZone
+        let parser = DateFormatter()
+        parser.calendar = calendar
+        parser.timeZone = ScheduleConstants.kyivTimeZone
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let midnight = parser.date(from: dateStr) else { return nil }
+        return midnight.addingTimeInterval(TimeInterval(minutes * 60))
+    }
+
     public static func addDays(to dateStr: String, days: Int) -> String {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
@@ -255,6 +318,28 @@ public enum ScheduleFormatter {
         displayFmt.dateFormat = "dd.MM.yyyy"
 
         return "\(displayFmt.string(from: date)) (\(weekdayFmt.string(from: date).lowercased()))"
+    }
+
+    public static func formatFullWeekdayDateUk(_ dateStr: String) -> String {
+        let parser = DateFormatter()
+        parser.calendar = Calendar(identifier: .gregorian)
+        parser.timeZone = TimeZone(secondsFromGMT: 0)
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: dateStr) else { return dateStr }
+
+        let weekdayFmt = DateFormatter()
+        weekdayFmt.locale = Locale(identifier: "uk_UA")
+        weekdayFmt.timeZone = TimeZone(secondsFromGMT: 0)
+        weekdayFmt.dateFormat = "EEEE"
+
+        let dayMonthFmt = DateFormatter()
+        dayMonthFmt.locale = Locale(identifier: "uk_UA")
+        dayMonthFmt.timeZone = TimeZone(secondsFromGMT: 0)
+        dayMonthFmt.dateFormat = "d MMMM"
+
+        let weekday = weekdayFmt.string(from: date)
+        let capitalizedWeekday = weekday.prefix(1).uppercased() + weekday.dropFirst()
+        return "\(capitalizedWeekday), \(dayMonthFmt.string(from: date).lowercased())"
     }
 
     public static func epochSecToKyivDateStr(_ sec: TimeInterval) -> String {
@@ -321,6 +406,7 @@ public enum ScheduleEngine {
     }
 
     private static func combineStatesAtMinute(_ states: [SlotState]) -> SlotState {
+        if states.isEmpty { return .unknown }
         if states.contains(.off) { return .off }
         if states.contains(.unknown) { return .unknown }
         if states.contains(.possible) { return .possible }
@@ -347,16 +433,21 @@ public enum ScheduleEngine {
         peopleSchedules: [PersonDaySchedule],
         nowInfo: (nowMin: Int, nowFormatted: String)? = nil
     ) -> DayComparison {
-        let commonSchedules = peopleSchedules.filter { $0.person.includeInCommon }
-        let targetSchedules = commonSchedules.isEmpty ? peopleSchedules : commonSchedules
+        let isSingleMode = peopleSchedules.count == 1
+        let selectedSchedules = peopleSchedules.filter { $0.person.includeInCommon }
+        let targetSchedules = isSingleMode ? peopleSchedules : selectedSchedules
+        let hasInsufficientSelection = peopleSchedules.count >= 2 && selectedSchedules.count < 2
 
         let waitingNames = targetSchedules
             .filter { $0.status == .waitingForSchedule || $0.status == .missing }
             .map { $0.person.name }
         let emergencyNames = targetSchedules
             .filter { $0.status == .emergencyShutdowns }
-            .map { $0.person.name }
-        let hasAllSchedules = waitingNames.isEmpty && emergencyNames.isEmpty
+            .map { $0.person.city }
+        let hasAllSchedules = !targetSchedules.isEmpty
+            && !hasInsufficientSelection
+            && waitingNames.isEmpty
+            && emergencyNames.isEmpty
 
         let perPersonMinutes = peopleSchedules.map { expandSegmentsToMinutes($0.segments) }
         let commonPersonMinutes = targetSchedules.map { expandSegmentsToMinutes($0.segments) }
@@ -365,12 +456,14 @@ public enum ScheduleEngine {
         var strictMinutes = Array(repeating: SlotState.off, count: 1440)
         var optimisticMinutes = Array(repeating: SlotState.off, count: 1440)
 
-        for m in 0..<1440 {
-            let states = commonPersonMinutes.map { $0[m] }
-            let combined = combineStatesAtMinute(states)
-            combinedMinutes[m] = combined
-            strictMinutes[m] = combined == .on ? .on : .off
-            optimisticMinutes[m] = (combined == .on || combined == .possible) ? .on : .off
+        if !hasInsufficientSelection && emergencyNames.isEmpty && !commonPersonMinutes.isEmpty {
+            for m in 0..<1440 {
+                let states = commonPersonMinutes.map { $0[m] }
+                let combined = combineStatesAtMinute(states)
+                combinedMinutes[m] = combined
+                strictMinutes[m] = combined == .on ? .on : .off
+                optimisticMinutes[m] = (combined == .on || combined == .possible) ? .on : .off
+            }
         }
 
         let commonTimeline = compressMinuteStates(combinedMinutes)
@@ -399,7 +492,9 @@ public enum ScheduleEngine {
             let allHavePowerNow = combinedNow == .on
             let allHavePowerOrPossibleNow = combinedNow == .on || combinedNow == .possible
             let activeWindow = guaranteedOn.first { nowMin >= $0.startMin && nowMin < $0.endMin }
+            let activeWindowIncludingPossible = includingPossibleOn.first { nowMin >= $0.startMin && nowMin < $0.endMin }
             let nextCommonWindow = guaranteedOn.first { $0.startMin > nowMin }
+            let nextCommonWindowIncludingPossible = includingPossibleOn.first { $0.startMin > nowMin }
 
             currentStatus = CurrentStatusSummary(
                 nowMin: nowMin,
@@ -408,7 +503,9 @@ public enum ScheduleEngine {
                 allHavePowerOrPossibleNow: allHavePowerOrPossibleNow,
                 perPersonNow: perPersonNow,
                 activeWindow: activeWindow,
-                nextCommonWindow: nextCommonWindow
+                activeWindowIncludingPossible: activeWindowIncludingPossible,
+                nextCommonWindow: nextCommonWindow,
+                nextCommonWindowIncludingPossible: nextCommonWindowIncludingPossible
             )
         }
 
@@ -416,10 +513,13 @@ public enum ScheduleEngine {
             dayKey: dayKey,
             dateStr: dateStr,
             dateLabel: ScheduleFormatter.formatDateLabelUk(dateStr),
+            fullDateLabelUk: ScheduleFormatter.formatFullWeekdayDateUk(dateStr),
             people: peopleSchedules,
+            selectedCount: selectedSchedules.count,
+            hasInsufficientSelection: hasInsufficientSelection,
             hasAllSchedules: hasAllSchedules,
             waitingNames: waitingNames,
-            emergencyNames: emergencyNames,
+            emergencyNames: Array(Set(emergencyNames)),
             commonTimeline: commonTimeline,
             guaranteedOn: guaranteedOn,
             includingPossibleOn: includingPossibleOn,

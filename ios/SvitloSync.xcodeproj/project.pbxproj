@@ -19,6 +19,13 @@
 		AA0000100000000000000002 /* ScheduleService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000060000000000000001 /* ScheduleService.swift */; };
 		AA0000110000000000000002 /* WidgetKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB0000100000000000000003 /* WidgetKit.framework */; };
 		AA0000120000000000000002 /* SwiftUI.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = BB0000110000000000000003 /* SwiftUI.framework */; };
+		AA0000130000000000000001 /* UkraineCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000160000000000000001 /* UkraineCatalog.swift */; };
+		AA0000140000000000000002 /* UkraineCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000160000000000000001 /* UkraineCatalog.swift */; };
+		AA0000150000000000000001 /* DesignTokens.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000170000000000000001 /* DesignTokens.swift */; };
+		AA0000160000000000000001 /* RadialRingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000180000000000000001 /* RadialRingView.swift */; };
+		AA0000170000000000000001 /* AddressFlowSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000190000000000000001 /* AddressFlowSheets.swift */; };
+		AA0000180000000000000001 /* NotificationSettingsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000200000000000000001 /* NotificationSettingsSheet.swift */; };
+		AA0000190000000000000001 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB0000210000000000000001 /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -61,6 +68,12 @@
 		BB0000130000000000000001 /* SvitloSync.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SvitloSync.entitlements; sourceTree = "<group>"; };
 		BB0000140000000000000002 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BB0000150000000000000002 /* SvitloSyncWidget.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SvitloSyncWidget.entitlements; sourceTree = "<group>"; };
+		BB0000160000000000000001 /* UkraineCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UkraineCatalog.swift; sourceTree = "<group>"; };
+		BB0000170000000000000001 /* DesignTokens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DesignTokens.swift; sourceTree = "<group>"; };
+		BB0000180000000000000001 /* RadialRingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RadialRingView.swift; sourceTree = "<group>"; };
+		BB0000190000000000000001 /* AddressFlowSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AddressFlowSheets.swift; sourceTree = "<group>"; };
+		BB0000200000000000000001 /* NotificationSettingsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationSettingsSheet.swift; sourceTree = "<group>"; };
+		BB0000210000000000000001 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -101,6 +114,11 @@
 				BB0000020000000000000001 /* ContentView.swift */,
 				BB0000030000000000000001 /* TimelineChartView.swift */,
 				BB0000040000000000000001 /* ScheduleViewModel.swift */,
+				BB0000170000000000000001 /* DesignTokens.swift */,
+				BB0000180000000000000001 /* RadialRingView.swift */,
+				BB0000190000000000000001 /* AddressFlowSheets.swift */,
+				BB0000200000000000000001 /* NotificationSettingsSheet.swift */,
+				BB0000210000000000000001 /* Assets.xcassets */,
 				BB0000120000000000000001 /* Info.plist */,
 				BB0000130000000000000001 /* SvitloSync.entitlements */,
 			);
@@ -111,6 +129,7 @@
 			isa = PBXGroup;
 			children = (
 				BB0000050000000000000001 /* ScheduleModels.swift */,
+				BB0000160000000000000001 /* UkraineCatalog.swift */,
 				BB0000060000000000000001 /* ScheduleService.swift */,
 			);
 			path = Shared;
@@ -228,6 +247,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AA0000190000000000000001 /* Assets.xcassets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -250,7 +270,12 @@
 				AA0000030000000000000001 /* TimelineChartView.swift in Sources */,
 				AA0000040000000000000001 /* ScheduleViewModel.swift in Sources */,
 				AA0000050000000000000001 /* ScheduleModels.swift in Sources */,
+				AA0000130000000000000001 /* UkraineCatalog.swift in Sources */,
 				AA0000060000000000000001 /* ScheduleService.swift in Sources */,
+				AA0000150000000000000001 /* DesignTokens.swift in Sources */,
+				AA0000160000000000000001 /* RadialRingView.swift in Sources */,
+				AA0000170000000000000001 /* AddressFlowSheets.swift in Sources */,
+				AA0000180000000000000001 /* NotificationSettingsSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -260,6 +285,7 @@
 			files = (
 				AA0000080000000000000002 /* SvitloSyncWidget.swift in Sources */,
 				AA0000090000000000000002 /* ScheduleModels.swift in Sources */,
+				AA0000140000000000000002 /* UkraineCatalog.swift in Sources */,
 				AA0000100000000000000002 /* ScheduleService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -319,6 +345,7 @@
 		ZZ0000030000000000000001 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = SvitloSync/SvitloSync.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -338,6 +365,7 @@
 		ZZ0000040000000000000001 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = SvitloSync/SvitloSync.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
