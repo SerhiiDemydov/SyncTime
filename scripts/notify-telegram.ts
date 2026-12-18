@@ -9,6 +9,7 @@ import { renderSchedulePng } from '../server/chartRenderer.ts';
 interface StoredScheduleState {
   todayDate: string;
   todaySignature: string;
+  scope?: string;
   updatedAt: string;
 }
 
@@ -41,11 +42,13 @@ function resolveSafeStatePath(rawPath: string): string {
 function computeDaySignature(day: DayComparison): string {
   const canonical = {
     dateStr: day.dateStr,
-    people: day.people.map((p) => ({
-      id: p.person.id,
-      status: p.status,
-      segments: p.segments,
-    })),
+    people: day.people
+      .filter((p) => p.person.source === 'yasno-kyiv')
+      .map((p) => ({
+        id: p.person.id,
+        status: p.status,
+        segments: p.segments,
+      })),
   };
   return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
 }
@@ -62,6 +65,7 @@ function loadPreviousState(statePath: string): StoredScheduleState | null {
       return {
         todayDate: parsed.todayDate,
         todaySignature: parsed.todaySignature,
+        scope: typeof parsed.scope === 'string' ? parsed.scope : undefined,
         updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
       };
     }
@@ -183,6 +187,7 @@ async function main(): Promise<void> {
   const nextState: StoredScheduleState = {
     todayDate: schedules.today.dateStr,
     todaySignature,
+    scope: 'kyiv-only',
     updatedAt: new Date().toISOString(),
   };
 
@@ -191,6 +196,15 @@ async function main(): Promise<void> {
       writeGitHubOutput('state_updated', 'false');
       console.log(
         `No morning snapshot found for today (${schedules.today.dateStr}). Nothing sent.`,
+      );
+      return;
+    }
+
+    if (prevState.scope !== 'kyiv-only') {
+      if (deleteStateAfterCheck) removeState(statePath);
+      writeGitHubOutput('state_updated', 'false');
+      console.log(
+        `Legacy multi-city snapshot ignored after switching to Kyiv-only checks (${schedules.today.dateStr}).`,
       );
       return;
     }
@@ -207,7 +221,7 @@ async function main(): Promise<void> {
     if (prevState.todaySignature === todaySignature) {
       if (deleteStateAfterCheck) removeState(statePath);
       writeGitHubOutput('state_updated', 'false');
-      console.log(`No schedule changes detected for today (${schedules.today.dateStr}).`);
+      console.log(`No Kyiv schedule changes detected for today (${schedules.today.dateStr}).`);
       return;
     }
 
